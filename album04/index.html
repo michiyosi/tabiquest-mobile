@@ -1,0 +1,68 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
+<title>データの読み込み</title><style>
+html{background:#064998;color:#fff;font-family:"Hiragino Maru Gothic ProN","Yu Gothic",sans-serif;text-align:center}
+body{margin:0;display:grid;place-items:center;min-height:100vh;min-height:100svh;background:linear-gradient(#008ad9,#044db3)}
+main{width:min(87vw,33em);font-weight:bold}h1{margin:0;color:#ffdf29;font-size:clamp(25px,7vmin,42px);text-shadow:0 4px #0a2458;transform:rotate(-3deg)}p{font-size:18px;margin:1.3em 0 1em}progress{width:80%;height:21px;accent-color:gold}
+button{color:#0a2458;min-height:52px;font-weight:bold;border:4px solid #0a2458;background:#ffdc29;border-radius:27px;padding:8px 21px;font-size:21px}
+</style></head><body><main><h1>データの読み込み</h1><p id="info">じゅんびちゅう…</p><progress id="pr" value="0"></progress><p id="detail"></p><button hidden id="retry" onclick="location.reload()">もういちど</button></main>
+<script>
+(async()=>{
+ const info=document.getElementById('info'),pr=document.getElementById('pr'),detail=document.getElementById('detail'),retry=document.getElementById('retry')
+ const hash=location.hash.slice(1)
+ function stop(s,msg){info.textContent=s;pr.hidden=true;detail.textContent=msg;retry.hidden=false}
+ if(!/^[A-Za-z0-9_-]{43}$/.test(hash))return stop('専用リンクから開いてね。','専用のQRコードでも開けます。')
+ if(!window.crypto?.subtle)return stop('Safari か Chrome で開いてね。','この画面では起動できません。')
+ const expected=[["part-00.bin",0,1830000,"21732bd6cd38cff561b8afe0754d8c066bdeea046d75e51b7fe0458a05b6c50e"],["part-01.bin",1830000,1830000,"ea21868dda105b2caa96a937ea37999592f6fd64f198c51772229101513e8c16"],["part-02.bin",3660000,1830000,"b892e70c793623400de2c99ef8a7f0814e5285516b889760a307143c25ee5071"],["part-03.bin",5490000,1830000,"6d33ffa6be761d4960cc4f9152bb81fbfed9ebe4f63c0ab8bbd33ed64f9efb1a"],["part-04.bin",7320000,1830000,"3b54024934b1391ef46bf2847208da8cb0d5faab0f0244e866d9cde1f380abcd"],["part-05.bin",9150000,1830000,"5110c0a2a35c5baf3cd29669dd87e97300a0032e092aa3d0b0511a12872f9867"],["part-06.bin",10980000,1830000,"ed1c54874709c548e7df6d737b6f1fc8301f157a7152547f83c3a1055ede9e5a"],["part-07.bin",12810000,1830000,"44b32874fa16ffae4d7840f50a53462c652904c7a31901a47687250295dd3d16"],["part-08.bin",14640000,1830000,"fa39aa6a2f244998e3151f94071265f668c89df074650bcafa588a7355224228"],["part-09.bin",16470000,1830000,"d2489268bba5b7b3b67ef28500ce8870f9f23937fdde5d0c7c8fd70c904f9bde"],["part-10.bin",18300000,1830000,"6ba3681f0e670003231f4d589956efb6066556ba62cbba7ae13e67a5a6f6d16f"],["part-11.bin",20130000,1830000,"412e7e283494ba18b754c5a166626226f9ca4c38eb75a111bbd5c170e4812b75"],["part-12.bin",21960000,1830000,"3e79b748d738e2abc44cdda0ced3b11b18f113449aae79660420285e49d114f2"],["part-13.bin",23790000,1830000,"183a3ea2eef720e29fda6b0bd7559b2cec1975454f3e17aa67f30c1a9cbd3050"],["part-14.bin",25620000,1830000,"991ed6bceb8aa655a66a4baefa9ba1c1f0dfc2653a750be91e3f2416c30242db"],["part-15.bin",27450000,1830000,"803778531d2e8b608f1510c02ba115778aaa69b4bcdbee1d84f62c8d08ca4d7f"],["part-16.bin",29280000,640800,"8333b2dd6509a6ad35a3f75c0cd97c0988d60e47bb7793b4777bcafb3a6aad29"]],home=new URL('./',location.href).href
+ const label='family-'+home+'-01'
+ const checksum=async bytes=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(v=>v.toString(16).padStart(2,'0')).join('')
+ let cache=null,ready=true,sw=null
+ try{
+  cache=await caches.open(label)
+  sw=navigator.serviceWorker.register('./offline.js',{scope:'./'}).catch(()=>null)
+ }catch{ready=false}
+ const out=new Uint8Array(29920800)
+ let done=0,i=0
+ pr.max=out.byteLength
+ info.textContent='データを よみこんでいるよ'
+ detail.textContent='はじめてのときは Wi-Fi がおすすめ。'
+ async function part(index){
+  const [file,offset,size,digest]=expected[index],url=home+file
+  let bytes=await cache?.match(url).then(r=>r?.arrayBuffer()).catch(()=>null)
+  if(!bytes||bytes.byteLength!==size||await checksum(bytes)!==digest){
+   let ok=false
+   for(let attempt=0;attempt<2&&!ok;attempt++){
+    try{let res=await fetch(url,{cache:attempt?'reload':'default',referrerPolicy:'no-referrer',credentials:'omit'});if(!res.ok)continue
+    bytes=await res.arrayBuffer();ok=bytes.byteLength===size&&await checksum(bytes)===digest}catch{}
+   }
+   if(!ok)throw Error('part')
+   try{
+    await cache.put(url,new Response(bytes))
+    const again=await (await cache.match(url)).arrayBuffer()
+    if(await checksum(again)!==digest)ready=false
+   }catch{ready=false}
+  }
+  out.set(new Uint8Array(bytes),offset)
+  done+=size;pr.value=done;info.textContent='じゅんび中　'+Math.floor(done/out.length*100)+'％'
+ }
+ async function runner(){while(i<expected.length)await part(i++)}
+ try{await Promise.all([runner(),runner(),runner()])}catch{return stop('読み込みが止まりました。','通信を確認して、もういちど押してください。')}
+ let source
+ try{
+  const key=await crypto.subtle.importKey('raw',Uint8Array.from(atob(hash.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0)),'AES-GCM',false,['decrypt'])
+  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:out.subarray(0,12)},key,out.subarray(12))
+  source=new TextDecoder().decode(plain)
+ }catch{return stop('専用リンクを かくにんしてね。','最初にもらったリンクをもう一度開いてください。')}
+ try{
+  if(!ready||!await sw)throw Error()
+  const reg=await Promise.race([navigator.serviceWorker.ready,new Promise(ok=>setTimeout(()=>ok(null),4500))])
+  if(!reg||reg.scope!==home||!(await cache.match(home)))throw Error()
+  window.offlineNote='通信なしで あそぶ じゅんびが できたよ。'
+ }catch{window.offlineNote='オフライン保存は未確認です。'}
+ const game=new DOMParser().parseFromString(source,'text/html')
+ document.head.replaceChildren(...game.head.children)
+ document.body.replaceChildren(game.querySelector('main'))
+ const run=document.createElement('script');run.textContent=game.body.querySelector('script').textContent;document.body.appendChild(run)
+})()
+</script></body></html>
